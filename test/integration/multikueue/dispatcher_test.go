@@ -794,11 +794,19 @@ var _ = ginkgo.Describe("MultiKueueDispatcherAllAtOnce", ginkgo.Label("area:mult
 		ginkgo.By("reserving quota in worker1, so the workload is admitted there", func() {
 			integration.SetQuotaReservation(worker1TestCluster.ctx, worker1TestCluster.client, wlLookupKey, admission)
 			behavioral.ExpectAdmissionCheckState(managerTestCluster.ctx, managerTestCluster.client, wlLookupKey, multiKueueAC.Name, kueue.CheckStateReady)
+			gomega.Eventually(func(g gomega.Gomega) {
+				managerJob := &batchv1.Job{}
+				g.Expect(managerTestCluster.client.Get(managerTestCluster.ctx, client.ObjectKeyFromObject(job), managerJob)).To(gomega.Succeed())
+				g.Expect(managerJob.Spec.Suspend).To(gomega.Equal(new(false)))
+			}, behavioral.Timeout, behavioral.Interval).Should(gomega.Succeed())
 		})
 
 		// envtest has no Job controller, so the test reports the running Pods of the
 		// remote Job. MultiKueue copies this status to the manager Job, which keeps the
 		// manager quota after an eviction until the remote Pods terminate.
+		// The manager Job must be unsuspended first: while both Jobs are suspended,
+		// MultiKueue copies the remote startTime to the manager Job, and the API server
+		// then rejects the spec.template update that starts the manager Job.
 		ginkgo.By("reporting an active Pod for the remote job in worker1", func() {
 			startTime := metav1.NewTime(time.Now().Truncate(time.Second))
 			gomega.Eventually(func(g gomega.Gomega) {
